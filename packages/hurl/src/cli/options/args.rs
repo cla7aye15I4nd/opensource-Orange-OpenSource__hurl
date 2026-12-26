@@ -335,35 +335,37 @@ fn parse_arg_matches(
     })
 }
 
+fn aws_sigv4(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
+    get_string(arg_matches, "aws_sigv4").or(default_value)
+}
+
 fn cacert_file(
     arg_matches: &ArgMatches,
     default_value: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CliOptionsError> {
-    match get_string(arg_matches, "cacert_file") {
-        Some(filename) => to_path_buf(&filename).map(Some),
-        None => Ok(default_value),
-    }
-}
-
-fn aws_sigv4(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "aws_sigv4").or(default_value)
+    let Some(path) = get_str(arg_matches, "cacert_file") else {
+        return Ok(default_value);
+    };
+    check_file(path)?;
+    Ok(Some(PathBuf::from(path)))
 }
 
 fn client_cert_file(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
     // --cert are in the form `certificate[:password]`. We don't do any validation here, the certificate
     // file existence is checked later. That's why we have a code rather different from other `file-like` option
     // (`cacert_file` for instance).
-    get::<String>(arg_matches, "client_cert_file").or(default_value)
+    get_string(arg_matches, "client_cert_file").or(default_value)
 }
 
 fn client_key_file(
     arg_matches: &ArgMatches,
     default_value: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CliOptionsError> {
-    match get::<String>(arg_matches, "client_key_file") {
-        Some(filename) => to_path_buf(&filename).map(Some),
-        None => Ok(default_value),
-    }
+    let Some(path) = get_str(arg_matches, "client_key_file") else {
+        return Ok(default_value);
+    };
+    check_file(path)?;
+    Ok(Some(PathBuf::from(path)))
 }
 
 /// Returns true if Hurl output uses ANSI code and false otherwise.
@@ -389,10 +391,10 @@ fn connect_timeout(
     arg_matches: &ArgMatches,
     default_value: Duration,
 ) -> Result<Duration, CliOptionsError> {
-    match get::<String>(arg_matches, "connect_timeout") {
-        Some(s) => duration::duration_from_str(&s, DurationUnit::Second),
-        None => Ok(default_value),
-    }
+    let Some(s) = get_str(arg_matches, "connect_timeout") else {
+        return Ok(default_value);
+    };
+    duration::duration_from_str(s, DurationUnit::Second)
 }
 
 fn connects_to(arg_matches: &ArgMatches, default_value: Vec<String>) -> Vec<String> {
@@ -408,26 +410,22 @@ fn continue_on_error(arg_matches: &ArgMatches, default_value: bool) -> bool {
 }
 
 fn cookies(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "cookie").or(default_value)
+    get_string(arg_matches, "cookie").or(default_value)
 }
 
 fn cookie_output_file(arg_matches: &ArgMatches, default_value: Option<PathBuf>) -> Option<PathBuf> {
-    get::<String>(arg_matches, "cookies_output_file")
-        .map(PathBuf::from)
-        .or(default_value)
+    get_path_buf(arg_matches, "cookies_output_file").or(default_value)
 }
 
 fn curl_file(arg_matches: &ArgMatches, default_value: Option<PathBuf>) -> Option<PathBuf> {
-    get::<String>(arg_matches, "curl")
-        .map(PathBuf::from)
-        .or(default_value)
+    get_path_buf(arg_matches, "curl").or(default_value)
 }
 
 fn delay(arg_matches: &ArgMatches, default_value: Duration) -> Result<Duration, CliOptionsError> {
-    match get::<String>(arg_matches, "delay") {
-        Some(s) => duration::duration_from_str(&s, DurationUnit::MilliSecond),
-        None => Ok(default_value),
-    }
+    let Some(s) = get_str(arg_matches, "delay") else {
+        return Ok(default_value);
+    };
+    duration::duration_from_str(s, DurationUnit::MilliSecond)
 }
 
 fn digest(arg_matches: &ArgMatches, default_value: bool) -> bool {
@@ -442,8 +440,8 @@ fn error_format(
     arg_matches: &ArgMatches,
     default_value: ErrorFormat,
 ) -> Result<ErrorFormat, CliOptionsError> {
-    match get::<String>(arg_matches, "error_format") {
-        Some(value) => ErrorFormat::from_str(&value),
+    match get_str(arg_matches, "error_format") {
+        Some(value) => ErrorFormat::from_str(value),
         None => Ok(default_value),
     }
 }
@@ -457,9 +455,7 @@ fn fail_with_body(arg_matches: &ArgMatches, default_value: bool) -> bool {
 }
 
 fn file_root(arg_matches: &ArgMatches, default_value: Option<PathBuf>) -> Option<PathBuf> {
-    get::<String>(arg_matches, "file_root")
-        .map(PathBuf::from)
-        .or(default_value)
+    get_path_buf(arg_matches, "file_root").or(default_value)
 }
 
 fn follow_location(arg_matches: &ArgMatches, default_value: bool) -> bool {
@@ -480,7 +476,7 @@ fn follow_location_trusted(arg_matches: &ArgMatches, default_value: bool) -> boo
 }
 
 fn from_entry(arg_matches: &ArgMatches, default_value: Option<usize>) -> Option<usize> {
-    get::<u32>(arg_matches, "from_entry")
+    get_copied::<u32>(arg_matches, "from_entry")
         .map(|x| x as usize)
         .or(default_value)
 }
@@ -497,27 +493,7 @@ fn html_dir(
     arg_matches: &ArgMatches,
     default_value: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CliOptionsError> {
-    if let Some(dir) = get::<String>(arg_matches, "report_html") {
-        let path = Path::new(&dir);
-        if !path.exists() {
-            match fs::create_dir_all(path) {
-                Err(_) => Err(CliOptionsError::Error(format!(
-                    "HTML dir {} can not be created",
-                    path.display()
-                ))),
-                Ok(_) => Ok(Some(path.to_path_buf())),
-            }
-        } else if path.is_dir() {
-            Ok(Some(path.to_path_buf()))
-        } else {
-            Err(CliOptionsError::Error(format!(
-                "{} is not a valid directory",
-                path.display()
-            )))
-        }
-    } else {
-        Ok(default_value)
-    }
+    get_or_create_dir(arg_matches, "report_html").map(|p| p.or(default_value))
 }
 
 fn http_version(
@@ -566,8 +542,8 @@ fn include(arg_matches: &ArgMatches, default_value: bool) -> bool {
 /// Returns true if we have at least one input files.
 /// The input file can be a file, the standard input, or a glob (even a glob returns empty results).
 fn has_input_files(arg_matches: &ArgMatches, context: &RunContext) -> bool {
-    get_strings(arg_matches, "input_files").is_some()
-        || get_strings(arg_matches, "glob").is_some()
+    arg_matches.contains_id("input_files")
+        || arg_matches.contains_id("glob")
         || !context.is_stdin_term()
 }
 
@@ -577,8 +553,8 @@ fn input_files(
     context: &RunContext,
 ) -> Result<Vec<Input>, CliOptionsError> {
     let mut files = vec![];
-    if let Some(filenames) = get_strings(arg_matches, "input_files") {
-        for filename in &filenames {
+    if let Some(filenames) = get_strs(arg_matches, "input_files") {
+        for filename in filenames {
             let path = Path::new(filename);
             if !path.exists() {
                 return Err(CliOptionsError::InvalidInputFile(path.to_path_buf()));
@@ -642,8 +618,8 @@ fn ip_resolve(arg_matches: &ArgMatches, default_value: Option<IpResolve>) -> Opt
 }
 
 fn jobs(arg_matches: &ArgMatches, default_value: Option<usize>) -> Option<usize> {
-    get::<u32>(arg_matches, "jobs")
-        .map(|m| m as usize)
+    get_copied::<u32>(arg_matches, "jobs")
+        .map(|j| j as usize)
         .or(default_value)
 }
 
@@ -651,53 +627,25 @@ fn json_report_dir(
     arg_matches: &ArgMatches,
     default_value: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CliOptionsError> {
-    if let Some(dir) = get::<String>(arg_matches, "report_json") {
-        let path = Path::new(&dir);
-        if !path.exists() {
-            match fs::create_dir_all(path) {
-                Err(_) => Err(CliOptionsError::Error(format!(
-                    "JSON dir {} can not be created",
-                    path.display()
-                ))),
-                Ok(_) => Ok(Some(path.to_path_buf())),
-            }
-        } else if path.is_dir() {
-            Ok(Some(path.to_path_buf()))
-        } else {
-            Err(CliOptionsError::Error(format!(
-                "{} is not a valid directory",
-                path.display()
-            )))
-        }
-    } else {
-        Ok(default_value)
-    }
+    get_or_create_dir(arg_matches, "report_json").map(|p| p.or(default_value))
 }
 
 fn junit_file(arg_matches: &ArgMatches, default_value: Option<PathBuf>) -> Option<PathBuf> {
-    get::<String>(arg_matches, "report_junit")
-        .map(PathBuf::from)
-        .or(default_value)
+    get_path_buf(arg_matches, "report_junit").or(default_value)
 }
 
 fn limit_rate(arg_matches: &ArgMatches, default_value: Option<BytesPerSec>) -> Option<BytesPerSec> {
-    get::<u64>(arg_matches, "limit_rate")
+    get_copied::<u64>(arg_matches, "limit_rate")
         .map(BytesPerSec)
         .or(default_value)
 }
 
 fn max_filesize(arg_matches: &ArgMatches, default_value: Option<u64>) -> Option<u64> {
-    get::<u64>(arg_matches, "max_filesize").or(default_value)
+    get_copied::<u64>(arg_matches, "max_filesize").or(default_value)
 }
 
 fn max_redirect(arg_matches: &ArgMatches, default_value: Count) -> Result<Count, CliOptionsError> {
-    match get::<i32>(arg_matches, "max_redirects") {
-        Some(m) => Count::try_from(m).map_err(|error| {
-            let message = format!("invalid value '{m}' for '--max-redirs <NUM>' ({error})");
-            CliOptionsError::Error(message)
-        }),
-        None => Ok(default_value),
-    }
+    get_count(arg_matches, "max_redirects", "--max-redirs").map(|c| c.unwrap_or(default_value))
 }
 
 fn negotiate(arg_matches: &ArgMatches, default_value: bool) -> bool {
@@ -720,10 +668,11 @@ fn netrc_file(
     arg_matches: &ArgMatches,
     default_value: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, CliOptionsError> {
-    match get::<String>(arg_matches, "netrc_file") {
-        Some(filename) => to_path_buf(&filename).map(Some),
-        None => Ok(default_value),
-    }
+    let Some(path) = get_str(arg_matches, "netrc_file") else {
+        return Ok(default_value);
+    };
+    check_file(path)?;
+    Ok(Some(PathBuf::from(path)))
 }
 
 fn netrc_optional(arg_matches: &ArgMatches, default_value: bool) -> bool {
@@ -751,7 +700,7 @@ fn no_headers(arg_matches: &ArgMatches, default_value: Vec<String>) -> Vec<Strin
 }
 
 fn no_proxy(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "no_proxy").or(default_value)
+    get_string(arg_matches, "no_proxy").or(default_value)
 }
 
 fn ntlm(arg_matches: &ArgMatches, default_value: bool) -> bool {
@@ -763,8 +712,8 @@ fn ntlm(arg_matches: &ArgMatches, default_value: bool) -> bool {
 }
 
 fn output(arg_matches: &ArgMatches, default_value: Option<Output>) -> Option<Output> {
-    get::<String>(arg_matches, "output")
-        .map(|filename| Output::new(&filename))
+    get_str(arg_matches, "output")
+        .map(Output::new)
         .or(default_value)
 }
 
@@ -795,7 +744,7 @@ fn path_as_is(arg_matches: &ArgMatches, default_value: bool) -> bool {
 }
 
 fn pinned_pub_key(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "pinned_pub_key").or(default_value)
+    get_string(arg_matches, "pinned_pub_key").or(default_value)
 }
 
 fn pretty(arg_matches: &ArgMatches, default_value: PrettyMode) -> PrettyMode {
@@ -817,7 +766,7 @@ fn progress_bar(arg_matches: &ArgMatches, default_value: BoolOpt) -> BoolOpt {
 }
 
 fn proxy(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "proxy").or(default_value)
+    get_string(arg_matches, "proxy").or(default_value)
 }
 
 fn proxy_headers(arg_matches: &ArgMatches, default_value: Vec<String>) -> Vec<String> {
@@ -832,16 +781,7 @@ fn repeat(
     arg_matches: &ArgMatches,
     default_value: Option<Count>,
 ) -> Result<Option<Count>, CliOptionsError> {
-    match get::<i32>(arg_matches, "repeat") {
-        Some(n) => match Count::try_from(n) {
-            Ok(n) => Ok(Some(n)),
-            Err(error) => {
-                let message = format!("invalid value '{n}' for '--repeat <NUM>' ({error})");
-                Err(CliOptionsError::Error(message))
-            }
-        },
-        None => Ok(default_value),
-    }
+    get_count(arg_matches, "repeat", "--repeat").map(|c| c.or(default_value))
 }
 
 fn resolves(arg_matches: &ArgMatches, default_value: Vec<String>) -> Vec<String> {
@@ -852,26 +792,17 @@ fn retry(
     arg_matches: &ArgMatches,
     default_value: Option<Count>,
 ) -> Result<Option<Count>, CliOptionsError> {
-    match get::<i32>(arg_matches, "retry") {
-        Some(r) => match Count::try_from(r) {
-            Ok(r) => Ok(Some(r)),
-            Err(error) => {
-                let message = format!("invalid value '{r}' for '--retry <NUM>' ({error})");
-                Err(CliOptionsError::Error(message))
-            }
-        },
-        None => Ok(default_value),
-    }
+    get_count(arg_matches, "retry", "--retry").map(|c| c.or(default_value))
 }
 
 fn retry_interval(
     arg_matches: &ArgMatches,
     default_value: Duration,
 ) -> Result<Duration, CliOptionsError> {
-    match get::<String>(arg_matches, "retry_interval") {
-        Some(s) => duration::duration_from_str(&s, DurationUnit::MilliSecond),
-        None => Ok(default_value),
-    }
+    let Some(s) = get_str(arg_matches, "retry_interval") else {
+        return Ok(default_value);
+    };
+    duration::duration_from_str(s, DurationUnit::MilliSecond)
 }
 
 fn secret(
@@ -914,9 +845,7 @@ fn ssl_no_revoke(arg_matches: &ArgMatches, default_value: bool) -> bool {
 }
 
 fn tap_file(arg_matches: &ArgMatches, default_value: Option<PathBuf>) -> Option<PathBuf> {
-    get::<String>(arg_matches, "report_tap")
-        .map(PathBuf::from)
-        .or(default_value)
+    get_path_buf(arg_matches, "report_tap").or(default_value)
 }
 
 fn test(arg_matches: &ArgMatches, default_value: bool) -> bool {
@@ -928,50 +857,48 @@ fn test(arg_matches: &ArgMatches, default_value: bool) -> bool {
 }
 
 fn timeout(arg_matches: &ArgMatches, default_value: Duration) -> Result<Duration, CliOptionsError> {
-    match get::<String>(arg_matches, "max_time") {
-        Some(s) => duration::duration_from_str(&s, DurationUnit::Second),
-        None => Ok(default_value),
-    }
+    let Some(s) = get_str(arg_matches, "max_time") else {
+        return Ok(default_value);
+    };
+    duration::duration_from_str(s, DurationUnit::Second)
 }
 
 fn tls_max(arg_matches: &ArgMatches, default_value: Option<TlsVersion>) -> Option<TlsVersion> {
-    match get::<String>(arg_matches, "tls_max") {
+    match get_str(arg_matches, "tls_max") {
         Some(version) => {
             // We can unwrap here because the option parsing has been configured with only the possible values.
-            Some(TlsVersion::from_str(&version).unwrap())
+            Some(TlsVersion::from_str(version).unwrap())
         }
         None => default_value,
     }
 }
 
 fn tls_min(arg_matches: &ArgMatches, default_value: Option<TlsVersion>) -> Option<TlsVersion> {
-    match get::<String>(arg_matches, "tls_min") {
+    match get_str(arg_matches, "tls_min") {
         Some(version) => {
             // We can unwrap here because the option parsing has been configured with only the possible values.
-            Some(TlsVersion::from_str(&version).unwrap())
+            Some(TlsVersion::from_str(version).unwrap())
         }
         None => default_value,
     }
 }
 
 fn to_entry(arg_matches: &ArgMatches, default_value: Option<usize>) -> Option<usize> {
-    get::<u32>(arg_matches, "to_entry")
+    get_copied::<u32>(arg_matches, "to_entry")
         .map(|x| x as usize)
         .or(default_value)
 }
 
 fn unix_socket(arg_matches: &ArgMatches, default_value: Option<PathBuf>) -> Option<PathBuf> {
-    get::<String>(arg_matches, "unix_socket")
-        .map(PathBuf::from)
-        .or(default_value)
+    get_path_buf(arg_matches, "unix_socket").or(default_value)
 }
 
 fn user(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "user").or(default_value)
+    get_string(arg_matches, "user").or(default_value)
 }
 
 fn user_agent(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
-    get::<String>(arg_matches, "user_agent").or(default_value)
+    get_string(arg_matches, "user_agent").or(default_value)
 }
 
 /// Returns a map of variables from the command line options `matches`.
@@ -1013,8 +940,8 @@ fn verbosity(arg_matches: &ArgMatches, default_value: Option<Verbosity>) -> Opti
     } else if has_flag(arg_matches, "very_verbose") {
         Some(Verbosity::Debug)
     } else {
-        match get::<String>(arg_matches, "verbosity") {
-            Some(value) => Verbosity::from_str(&value).ok(),
+        match get_str(arg_matches, "verbosity") {
+            Some(value) => Verbosity::from_str(value).ok(),
             None => default_value,
         }
     }
@@ -1023,9 +950,9 @@ fn verbosity(arg_matches: &ArgMatches, default_value: Option<Verbosity>) -> Opti
 /// Returns a list of path names from the command line options `matches`.
 fn glob_files(matches: &ArgMatches) -> Result<Vec<Input>, CliOptionsError> {
     let mut all_files = vec![];
-    if let Some(exprs) = get_strings(matches, "glob") {
+    if let Some(exprs) = get_strs(matches, "glob") {
         for expr in exprs {
-            let paths = match glob::glob(&expr) {
+            let paths = match glob::glob(expr) {
                 Ok(paths) => paths,
                 Err(_) => {
                     return Err(CliOptionsError::Error(
@@ -1053,33 +980,101 @@ fn glob_files(matches: &ArgMatches) -> Result<Vec<Input>, CliOptionsError> {
     Ok(all_files)
 }
 
-/// Returns an optional value of type `T` from the command line `matches` given the option `name`.
-fn get<T: Clone + Send + Sync + 'static>(matches: &ArgMatches, name: &str) -> Option<T> {
-    matches.get_one::<T>(name).cloned()
-}
-
-fn has_flag(matches: &ArgMatches, name: &str) -> bool {
+/// Checks if the command line `matches` has a `name` flag.
+fn has_flag(matches: &ArgMatches, name: &'static str) -> bool {
     matches.get_one::<bool>(name) == Some(&true)
 }
 
-fn get_string(matches: &ArgMatches, name: &str) -> Option<String> {
-    matches.get_one::<String>(name).map(|x| x.to_string())
+/// Returns an optional `String` from the command line `matches` given the option `name`.
+/// Use this when the value is stored; use [`get_str`] when it's only parsed or borrowed.
+fn get_string(matches: &ArgMatches, name: &'static str) -> Option<String> {
+    get_str(matches, name).map(String::from)
+}
+
+/// Returns an optional `&str` from the command line `matches` given the option `name`.
+/// Use this when the value is only parsed or borrowed; use [`get_string`] when it's stored.
+fn get_str<'a>(matches: &'a ArgMatches, name: &'static str) -> Option<&'a str> {
+    matches.get_one::<String>(name).map(String::as_str)
+}
+
+/// Returns an optional copy of a value of type `T` (integers for instance) from the command
+/// line `matches` given the option `name`.
+fn get_copied<T: Copy + Send + Sync + 'static>(
+    matches: &ArgMatches,
+    name: &'static str,
+) -> Option<T> {
+    matches.get_one::<T>(name).copied()
+}
+
+/// Returns an optional `Count` from the command line `matches` given the option `name`.
+fn get_count(
+    matches: &ArgMatches,
+    name: &'static str,
+    display: &'static str,
+) -> Result<Option<Count>, CliOptionsError> {
+    match get_copied::<i32>(matches, name) {
+        Some(m) => {
+            let count = Count::try_from(m).map_err(|error| {
+                let message = format!("invalid value '{m}' for '{display} <NUM>' ({error})");
+                CliOptionsError::Error(message)
+            })?;
+            Ok(Some(count))
+        }
+        None => Ok(None),
+    }
 }
 
 /// Returns an optional list of `String` from the command line `matches` given the option `name`.
-fn get_strings(matches: &ArgMatches, name: &str) -> Option<Vec<String>> {
-    matches
-        .get_many::<String>(name)
-        .map(|v| v.map(|x| x.to_string()).collect())
+/// Use this when the values are stored; use [`get_strs`] when they're only read.
+fn get_strings(matches: &ArgMatches, name: &'static str) -> Option<Vec<String>> {
+    get_strs(matches, name).map(|v| v.map(String::from).collect())
 }
 
-/// Given a `filename`, returns a [`PathBuf`] if it's a file or an error
-fn to_path_buf(filename: &str) -> Result<PathBuf, CliOptionsError> {
-    let path = PathBuf::from(filename);
-    if path.is_file() {
-        Ok(path)
-    } else {
+/// Returns an optional iterator of `&str` from the command line `matches` given the option `name`.
+/// Use this when the values are only read; use [`get_strings`] when they're stored.
+fn get_strs<'a>(
+    matches: &'a ArgMatches,
+    name: &'static str,
+) -> Option<impl Iterator<Item = &'a str>> {
+    matches
+        .get_many::<String>(name)
+        .map(|v| v.map(String::as_str))
+}
+
+/// Returns an optional `PathBuf` from the command line `matches` given the option `name`.
+fn get_path_buf(matches: &ArgMatches, name: &'static str) -> Option<PathBuf> {
+    get_str(matches, name).map(PathBuf::from)
+}
+
+/// Checks that `path` is a file.
+fn check_file(path: &str) -> Result<(), CliOptionsError> {
+    let path = Path::new(path);
+    if !path.is_file() {
         let message = format!("File {} is not a file", path.display());
-        Err(CliOptionsError::Error(message))
+        return Err(CliOptionsError::Error(message));
     }
+    Ok(())
+}
+
+/// Returns an optional directory `PathBuf` from the command line `matches` given the option `name`.
+/// The directory is created (with its parents) if it doesn't exist. Returns an error if it can't
+/// be created, or if the path exists but isn't a directory.
+fn get_or_create_dir(
+    matches: &ArgMatches,
+    name: &'static str,
+) -> Result<Option<PathBuf>, CliOptionsError> {
+    let Some(dir) = get_str(matches, name) else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(dir);
+    if !path.exists() {
+        fs::create_dir_all(&path).map_err(|_| {
+            let message = format!("Directory {} can not be created", path.display());
+            CliOptionsError::Error(message)
+        })?;
+    } else if !path.is_dir() {
+        let message = format!("{} is not a valid directory", path.display());
+        return Err(CliOptionsError::Error(message));
+    }
+    Ok(Some(path))
 }
